@@ -40,6 +40,108 @@ class Averages(unittest.TestCase):
         self.assertEqual(out["shares"]["src"], "diluted")
 
 
+def eps_company(ni, eps, shares_tag=None, shares=(), cover=None, revenue=True):
+    """A company with net income and EPS for the same periods, plus whatever share counts."""
+    gaap = {"NetIncomeLoss": ("USD", ni), "EarningsPerShareBasic": ("USD/shares", eps)}
+    if revenue:
+        gaap["Revenues"] = ("USD", [fact(f["start"], f["end"], 1e9) for f in ni])
+    if shares_tag:
+        gaap[shares_tag] = ("shares", list(shares))
+    return company(gaap, dei=cover)
+
+
+class ShareCountChecks(unittest.TestCase):
+    """Cases taken from real filings (Dec 2026)."""
+
+    def test_diluted_count_in_thousands_loses_to_cover(self):
+        # Nutanix tags its diluted average in thousands (294,602) but its cover page in shares.
+        out = F.extract(eps_company(
+            ni=[fact("2026-08-01", "2026-10-31", 143_649_000)], eps=[fact("2026-08-01", "2026-10-31", 0.53)],
+            shares_tag="WeightedAverageNumberOfDilutedSharesOutstanding",
+            shares=[fact("2026-08-01", "2026-10-31", 294_602)], cover=[fact(None, "2026-11-25", 272_590_654)]))
+        self.assertEqual(out["shares"]["src"], "cover")
+        self.assertEqual(out["shares"]["val"], 272_590_654)
+        self.assertTrue(out["shares"]["checked"])
+
+    def test_count_in_thousands_is_rescaled(self):
+        # Tempus AI: no cover count; the averages are in thousands. 9 months: -$135.1M / -$0.75.
+        out = F.extract(eps_company(
+            ni=[fact("2026-01-01", "2026-09-30", -135_128_000), fact("2026-07-01", "2026-09-30", -14_851_000)],
+            eps=[fact("2026-01-01", "2026-09-30", -0.75), fact("2026-07-01", "2026-09-30", -0.08)],
+            shares_tag="WeightedAverageNumberOfDilutedSharesOutstanding",
+            shares=[fact("2026-01-01", "2026-09-30", 180_049), fact("2026-07-01", "2026-09-30", 181_311)]))
+        self.assertEqual(out["shares"]["src"], "diluted-rescaled")
+        self.assertAlmostEqual(out["shares"]["val"], 181_311_000)
+
+    def test_count_with_three_zeros_too_many(self):
+        # Shattuck Labs tagged its Q3 average as 183,224,648,000. Its cover page says 101.8M.
+        out = F.extract(eps_company(
+            ni=[fact("2026-01-01", "2026-09-30", -55_123_000), fact("2026-07-01", "2026-09-30", -25_203_000)],
+            eps=[fact("2026-01-01", "2026-09-30", -0.39), fact("2026-07-01", "2026-09-30", -0.14)],
+            shares_tag="WeightedAverageNumberOfDilutedSharesOutstanding",
+            shares=[fact("2026-01-01", "2026-09-30", 142_408_056_000), fact("2026-07-01", "2026-09-30", 183_224_648_000)],
+            cover=[fact(None, "2026-11-02", 101_842_552)]))
+        self.assertEqual(out["shares"]["src"], "cover")
+        self.assertEqual(out["shares"]["val"], 101_842_552)
+
+    def test_one_class_cover_page_loses_to_diluted_with_eps(self):
+        # Hamilton Insurance: the cover counts Class B only (66.2M); EPS implies about 99M.
+        out = F.extract(eps_company(
+            ni=[fact("2026-07-01", "2026-09-30", 81_000_000)], eps=[fact("2026-07-01", "2026-09-30", 0.82)],
+            shares_tag="WeightedAverageNumberOfDilutedSharesOutstanding",
+            shares=[fact("2026-07-01", "2026-09-30", 100_908_000)], cover=[fact(None, "2026-10-28", 66_221_080)]))
+        self.assertEqual(out["shares"]["src"], "diluted")
+
+    def test_stale_average_is_ignored(self):
+        # Icahn Enterprises last tagged its average units in 2015 (126M); the cover says 757M.
+        gaap = {"Revenues": ("USD", [fact("2026-07-01", "2026-09-30", 2e9)]),
+                "WeightedAverageNumberOfDilutedSharesOutstanding": ("shares", [
+                    fact("2015-01-01", "2015-12-31", 126_000_000, form="10-K")])}
+        out = F.extract(company(gaap, dei=[fact(None, "2026-11-03", 756_961_276)]))
+        self.assertEqual(out["shares"]["src"], "cover")
+        self.assertEqual(out["shares"]["val"], 756_961_276)
+
+    def test_no_current_count_means_no_value(self):
+        # Berkshire's only untyped share counts are from 2011 (cover) and 2015 (average).
+        gaap = {"Revenues": ("USD", [fact("2026-07-01", "2026-09-30", 100e9)]),
+                "NetIncomeLoss": ("USD", [fact("2026-07-01", "2026-09-30", 22e9)]),
+                "WeightedAverageNumberOfSharesOutstandingBasic": ("shares", [
+                    fact("2015-07-01", "2015-09-30", 1_643_316)])}
+        out = F.extract(company(gaap, dei=[fact(None, "2011-04-29", 941_481)]))
+        self.assertIsNone(out["shares"])
+
+    def test_tiny_eps_is_not_used(self):
+        self.assertEqual(F.implied_shares({"NetIncomeLoss": {"units": {"USD": [fact("2026-07-01", "2026-09-30", 1e6)]}},
+                                           "EarningsPerShareBasic": {"units": {"USD/shares": [
+                                               fact("2026-07-01", "2026-09-30", 0.01)]}}}, "NetIncomeLoss"),
+                         (None, None))
+
+
+class FloatChecks(unittest.TestCase):
+    def rec(self, cap, checked):
+        r = {"ticker": "ONTO", "cik": 9, "price": 180.4, "dollarVolume": 1e8, "revenue": 1.3e9, "netIncome": 1.5e8,
+             "equity": 2e9, "fcf": 2e8, "sharesChecked": checked}
+        M.revalue(r, cap)
+        return r
+
+    def test_float_tagged_1000x_too_big_keeps_a_checked_value(self):
+        # Onto Innovation tags its float in dollars times 1,000: $4.8 trillion.
+        records = {"ONTO": self.rec(8.85e9, True)}
+        changes = build.one_value_per_company(records, {9: {"float": {"end": "2025-06-27", "val": 4.817e12}}})
+        self.assertEqual(changes, [])
+        self.assertAlmostEqual(records["ONTO"]["marketCap"], 8.85e9)
+
+    def test_unchecked_value_far_from_float_is_dropped(self):
+        records = {"ONTO": self.rec(8.85e9, False)}
+        build.one_value_per_company(records, {9: {"float": {"end": "2025-06-27", "val": 4.817e12}}})
+        self.assertIsNone(records["ONTO"]["marketCap"])
+
+    def test_value_far_above_float_is_dropped(self):
+        records = {"ONTO": self.rec(8.4e11, False)}
+        build.one_value_per_company(records, {9: {"float": {"end": "2025-06-30", "val": 2.3e7}}})
+        self.assertIsNone(records["ONTO"]["marketCap"])
+
+
 class Splits(unittest.TestCase):
     def test_split_factor_counts_only_later_splits(self):
         splits = {"SNDK": [("2026-11-20", 8.0)], "XYZ": [("2026-01-05", 0.1), ("2026-06-01", 2.0)]}

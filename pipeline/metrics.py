@@ -171,6 +171,7 @@ def fundamentals(f, price, today, shares=None):
         "marketCap": cap,
         "shares": sh,
         "sharesSource": (f.get("shares") or {}).get("src"),
+        "sharesChecked": bool((f.get("shares") or {}).get("checked")),
         "revenue": rev,
         "revenuePrev": rev_prev,
         "netIncome": ni,

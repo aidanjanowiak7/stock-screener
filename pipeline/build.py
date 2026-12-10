@@ -39,7 +39,8 @@ TICKER_OK = re.compile(r"^[A-Z][A-Z0-9.]{0,9}$")
 NOT_COMMON = re.compile(
     r"\b(preferred|(?<!american )depositary shares?|warrants?|rights?|notes?|debentures?|convertible|"
     r"subordinated|(?<!common )(?<!partnership )(?<!partner )(?<!depositary )(?<!class [a-z] )units?)\b", re.I)
-NAME_TAIL = re.compile(r",?\s+(class [a-z]\s+)?(common stock|common shares|ordinary shares)(\s+class [a-z])?$", re.I)
+NAME_TAIL = re.compile(r",?\s+(class [a-z]\s+)?(common stock|common shares|ordinary shares|common units|depositary units|units)"
+                       r"(\s+representing\s+limited\s+partner(?:ship)?s?\s+interests?)?(\s+class [a-z])?$", re.I)
 CHART_DAYS = 452          # 252 days shown plus 200 to start the 200-day average
 SPLIT_SUFFIXES = ("W", "WS", "U", "R", "RT")
 
@@ -77,7 +78,7 @@ def tidy_name(name):
     m = NAME_TAIL.search(name or "")
     if not m:
         return name or ""
-    cls = (m.group(1) or m.group(3) or "").strip()
+    cls = (m.group(1) or m.group(4) or "").strip()
     return (name[:m.start()] + (f" {cls.title()}" if cls else "")).strip()
 
 
@@ -88,7 +89,8 @@ def one_value_per_company(records, facts):
     Share counts in filings can be in a different class's units (Berkshire counts Class A
     equivalents, so Class B's price times that count is off 1,500 times). The SEC's public
     float, the market value of shares outsiders held a few months back, catches that: a market
-    value under 5% of it comes from a share-count error, not a 95% crash."""
+    value under 5% of it, or over 100 times it, comes from a share-count error, not a crash or a
+    rally."""
     by_cik = {}
     for t, r in records.items():
         by_cik.setdefault(r["cik"], []).append(t)
@@ -97,10 +99,17 @@ def one_value_per_company(records, facts):
         fl = (facts.get(cik) or {}).get("float") if facts else None
         flv = fl["val"] if fl and fl.get("val", 0) > 0 else None
 
-        def plausible(cap):
-            return M.ok(cap) and (flv is None or cap >= 0.05 * flv)
+        def plausible(t):
+            cap = records[t].get("marketCap")
+            if not M.ok(cap):
+                return False
+            if flv is None or 0.05 * flv <= cap <= 100 * flv:
+                return True
+            # Far from the float. Filings tag the float 1,000 times too big now and then, so a
+            # company with one listing whose share count matches its EPS keeps its value.
+            return len(ts) == 1 and bool(records[t].get("sharesChecked"))
 
-        good = [t for t in ts if plausible(records[t].get("marketCap"))]
+        good = [t for t in ts if plausible(t)]
         if good:
             anchor = max(good, key=lambda t: records[t].get("dollarVolume") or 0)
             cap = records[anchor]["marketCap"]

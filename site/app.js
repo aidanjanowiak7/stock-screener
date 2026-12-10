@@ -47,6 +47,14 @@
 
   const state = {tab: 'eight', q: '', sort: 'default', all: {}, data: null, tickers: null, fromList: false, page: null};
 
+  function sharesText(src) {
+    const base = String(src || '').replace(/-rescaled$/, '');
+    const text = {cover: 'the share count on the cover of its latest report', diluted: 'its average diluted share count',
+      balance: 'the share count on its balance sheet',
+      earnings: 'the share count implied by its net income and earnings per share'}[base] || 'its reported share count';
+    return /-rescaled$/.test(String(src || '')) ? `${text}, corrected for a filing that tagged it 1,000 times off` : text;
+  }
+
   async function getJSON(path) {
     const r = await fetch(`data/${path}`, {cache: 'no-cache'});
     if (!r.ok) {
@@ -866,7 +874,7 @@
       + `<p class="br-template">Write your thesis in one line before you buy: “I'm buying ${esc(p.ticker)} because ___. I'll sell at the 4× price, or sooner if ___.”</p>`
       + linksHTML(p);
 
-    const asOf = `<p class="sx-note">Financial figures through the quarter ended ${esc(niceDate(s.periodEnd))}; balance sheet as of ${esc(niceDate(s.balanceEnd))}. Market cap uses ${s.sharesSource === 'cover' ? 'the share count on the cover of its latest report' : 'its diluted share count'}.</p>`;
+    const asOf = `<p class="sx-note">Financial figures through the quarter ended ${esc(niceDate(s.periodEnd))}; balance sheet as of ${esc(niceDate(s.balanceEnd))}. Market cap uses ${sharesText(s.sharesSource)}.</p>`;
     return head + checklistHTML + chart + classicHTML + earningsHTML + trackHTML + eightHTML + briefHTML
       + `<h2 class="sx-h2">About the company</h2>${aboutHTML(p)}${asOf}`;
   }

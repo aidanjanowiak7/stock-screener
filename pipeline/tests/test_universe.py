@@ -41,7 +41,7 @@ DROP = [
 ]
 
 
-class Names(unittest.TestCase):
+class ListingWords(unittest.TestCase):
     def test_common_equity_is_kept(self):
         for name in KEEP:
             with self.subTest(name=name):
@@ -51,6 +51,25 @@ class Names(unittest.TestCase):
         for name in DROP:
             with self.subTest(name=name):
                 self.assertTrue(build.not_common(name))
+
+
+class Names(unittest.TestCase):
+    def test_tidy_names(self):
+        cases = {
+            "Sandisk Corporation Common Stock": "Sandisk Corporation",
+            "Energy Transfer LP Common Units": "Energy Transfer LP",
+            "Enterprise Products Partners L.P. Common Units representing Limited Partner Interests":
+                "Enterprise Products Partners L.P.",
+            "Dorchester Minerals, L.P. Common Units Representing Limited Partnership Interests": "Dorchester Minerals, L.P.",
+            "Plains GP Holdings, L.P. Class A Units representing Limited Partner Interests":
+                "Plains GP Holdings, L.P. Class A",
+            "Icahn Enterprises L.P. Depositary Units representing Limited Partner Interests": "Icahn Enterprises L.P.",
+            "Alphabet Inc. Class A Common Stock": "Alphabet Inc. Class A",
+            "Apple Inc.": "Apple Inc.",
+        }
+        for raw, want in cases.items():
+            with self.subTest(raw=raw):
+                self.assertEqual(build.tidy_name(raw), want)
 
 
 class Universe(unittest.TestCase):

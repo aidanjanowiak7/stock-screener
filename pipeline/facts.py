@@ -370,27 +370,82 @@ def balance_sheet(gaap):
     }
 
 
-def shares(gaap, dei, out):
-    """Shares outstanding: the cover-page count, checked against the diluted average.
+EPS_TAGS = ("EarningsPerShareBasic", "EarningsPerShareBasicAndDiluted", "EarningsPerShareDiluted")
+STALE_SHARES_DAYS = 450   # a share count older than this (vs the newest figures) is out of date
 
-    The diluted average covers every share class, so it wins when the cover page looks like it
-    counts only one class or is out of date."""
+
+def implied_shares(gaap, ni_tag):
+    """Shares implied by earnings: net income divided by earnings per share.
+
+    Uses the newest period that reports both, the longest one when several end together (EPS is
+    rounded to cents). It checks the scale of the share count: filings now and then tag shares
+    in thousands, or with three zeros too many. Returns (shares, period end) or (None, None)."""
+    ni = {}
+    for f in ((gaap.get(ni_tag) or {}).get("units") or {}).get("USD", []) if ni_tag else []:
+        if f.get("start") and f.get("end") and _num(f.get("val")) and f["val"]:
+            key = (f["start"], f["end"])
+            if key not in ni or (f.get("filed") or "") >= ni[key][1]:
+                ni[key] = (f["val"], f.get("filed") or "")
+    best = None
+    for tag in EPS_TAGS:
+        for f in ((gaap.get(tag) or {}).get("units") or {}).get("USD/shares", []):
+            key = (f.get("start"), f.get("end"))
+            e = f.get("val")
+            if key not in ni or not _num(e) or abs(e) < 0.05:
+                continue
+            n = ni[key][0]
+            if (n > 0) != (e > 0):
+                continue
+            cand = (key[1], days(key[1], key[0]), abs(n / e))
+            if best is None or cand[:2] > best[:2]:
+                best = cand
+    return (best[2], best[0]) if best else (None, None)
+
+
+def shares(gaap, dei, out):
+    """Shares outstanding, checked against the count that earnings per share imply.
+
+    Prefers the cover-page count (shares outstanding a few weeks before the filing), then the
+    diluted average (it covers every share class when the cover page lists only one), then the
+    balance sheet. Counts more than about 15 months older than the newest figures are ignored:
+    some companies stopped tagging them years ago. When net income and EPS are reported, a
+    count has to agree with them; one that is 1,000 times off is rescaled."""
     cover_end, cover = _dei_shares(((dei.get("EntityCommonStockSharesOutstanding") or {}).get("units") or {}).get("shares"))
-    dil = out["q"]["dilutedShares"][0][1] if out["q"]["dilutedShares"] else (
-        out["fy"]["dilutedShares"][0][1] if out["fy"]["dilutedShares"] else None)
+    dq, dfy = out["q"]["dilutedShares"], out["fy"]["dilutedShares"]
+    dil_end, dil = (dq[0] if dq else dfy[0]) if (dq or dfy) else (None, None)
     bs = out["bs"] or {}
-    latest = out["q"]["revenue"][0][0] if out["q"]["revenue"] else (bs.get("end"))
+    ends = [out["q"][k][0][0] for k in ("revenue", "netIncome") if out["q"].get(k)] + ([bs["end"]] if bs.get("end") else [])
+    latest = max(ends) if ends else None
     filed = out.get("lastFiled") or latest
-    if cover and cover > 0:
-        recent = latest is None or days(cover_end, latest) >= -200
-        # A cover page that lists only one of several share classes comes out well below the
-        # diluted count, which covers them all.
-        if recent and (not dil or 0.8 <= cover / dil <= 1.25):
-            return {"val": cover, "src": "cover", "end": cover_end}
-    if dil and dil > 0:
-        return {"val": float(dil), "src": "diluted", "end": filed}
-    if bs.get("sharesOut"):
-        return {"val": bs["sharesOut"], "src": "balance", "end": filed}
-    if cover and cover > 0:
-        return {"val": cover, "src": "cover", "end": cover_end}
+
+    def fresh(end, limit=STALE_SHARES_DAYS):
+        return bool(end) and (latest is None or days(end, latest) >= -limit)
+
+    cands = []
+    if cover and cover > 0 and fresh(cover_end, 200):
+        cands.append((cover, "cover", cover_end))
+    if dil and dil > 0 and fresh(dil_end):
+        cands.append((float(dil), "diluted", filed))
+    if bs.get("sharesOut") and fresh(bs.get("end")):
+        cands.append((float(bs["sharesOut"]), "balance", filed))
+
+    implied, implied_end = implied_shares(gaap, out["tags"].get("netIncome"))
+    if implied and fresh(implied_end):
+        for lo, hi in ((0.8, 1.25), (0.5, 2.0)):
+            for v, src, end in cands:
+                if lo <= v / implied <= hi:
+                    return {"val": v, "src": src, "end": end, "checked": True}
+            for v, src, end in cands:
+                for k in (1000.0, 0.001):
+                    if lo <= v * k / implied <= hi:
+                        return {"val": v * k, "src": src + "-rescaled", "end": end, "checked": True}
+        return {"val": implied, "src": "earnings", "end": implied_end, "checked": True}
+
+    # Nothing to check against: the cover page, unless it looks like one class of several.
+    by = {src: (v, end) for v, src, end in cands}
+    if "cover" in by and ("diluted" not in by or 0.8 <= by["cover"][0] / by["diluted"][0] <= 1.25):
+        return {"val": by["cover"][0], "src": "cover", "end": by["cover"][1], "checked": False}
+    for src in ("diluted", "balance", "cover"):
+        if src in by:
+            return {"val": by[src][0], "src": src, "end": by[src][1], "checked": False}
     return None
