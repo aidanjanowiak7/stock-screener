@@ -111,7 +111,7 @@ def sec_bulk(net, store_root, ciks, today, warnings):
         os.remove(path)
         save_gz(facts_cache, {"date": today.isoformat(), "published": modified, "data": facts})
         as_of = modified
-    except (NetError, OSError, ValueError) as e:
+    except Exception as e:  # a damaged download or a crashed reader: fall back to the last good copy
         warnings.append(f"SEC company facts: {e}")
         log(f"SEC company facts failed: {e}")
     try:
@@ -122,7 +122,7 @@ def sec_bulk(net, store_root, ciks, today, warnings):
         meta = sec.read_submissions(path, ciks, today)
         os.remove(path)
         save_gz(meta_cache, {"date": today.isoformat(), "data": meta})
-    except (NetError, OSError, ValueError) as e:
+    except Exception as e:  # same: fall back to the last good copy
         warnings.append(f"SEC filing histories: {e}")
         log(f"SEC filing histories failed: {e}")
     shutil.rmtree(tmp, ignore_errors=True)
