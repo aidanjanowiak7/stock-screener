@@ -1,0 +1,79 @@
+name: Update the site
+
+on:
+  schedule:
+    # Every day at 10:17 UTC (4:17 a.m. in Chicago in winter, 5:17 a.m. in summer): after the SEC
+    # republishes its bulk files (about 3 a.m. Eastern) and after the free price plan serves the
+    # previous trading day (after midnight Eastern).
+    - cron: "17 10 * * *"
+  workflow_dispatch: # adds a "Run workflow" button on the Actions tab
+
+permissions:
+  contents: read
+  pages: write      # publish to GitHub Pages
+  id-token: write   # required by the Pages deployment
+  actions: write    # keep the schedule on and delete old saved copies of the price history
+
+concurrency:
+  group: update-site
+  cancel-in-progress: false
+
+jobs:
+  build:
+    runs-on: ubuntu-latest
+    timeout-minutes: 170
+    steps:
+      - name: Get the code
+        uses: actions/checkout@v6
+
+      - name: Restore the saved price history
+        uses: actions/cache/restore@v5
+        with:
+          path: store
+          key: store-${{ github.run_id }}
+          restore-keys: store-
+
+      - name: Run the tests
+        working-directory: pipeline
+        run: python3 -m unittest discover -s tests
+
+      - name: Download tonight's data and build the site
+        env:
+          SEC_USER_AGENT: ${{ secrets.SEC_USER_AGENT }}
+          MASSIVE_API_KEY: ${{ secrets.MASSIVE_API_KEY }}
+        run: python3 pipeline/build.py --store store --site site --out _site --minutes 100
+
+      - name: Save the price history for tomorrow
+        if: always()
+        uses: actions/cache/save@v5
+        with:
+          path: store
+          key: store-${{ github.run_id }}
+
+      - name: Package the site
+        uses: actions/upload-pages-artifact@v5
+        with:
+          path: _site
+
+      - name: Keep the nightly schedule on and tidy old saved copies
+        if: always()
+        env:
+          GH_TOKEN: ${{ github.token }}
+          GH_REPO: ${{ github.repository }}
+        run: |
+          # GitHub pauses schedules in repositories with no activity for 60 days; this resets that clock.
+          gh workflow enable update-site.yml || true
+          # Keep only the three newest saved copies of the price history.
+          gh cache list --key store- --sort created_at --order desc --limit 100 --json id --jq '.[3:][].id' \
+            | xargs -r -n1 gh cache delete || true
+
+  deploy:
+    needs: build
+    runs-on: ubuntu-latest
+    environment:
+      name: github-pages
+      url: ${{ steps.deployment.outputs.page_url }}
+    steps:
+      - name: Publish to GitHub Pages
+        id: deployment
+        uses: actions/deploy-pages@v5

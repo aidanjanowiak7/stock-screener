@@ -1,0 +1,180 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<title>Stock Screener</title>
+<meta name="description" content="Classic stock screens, rebuilt every night from SEC filings and closing prices, with every number explained.">
+<meta name="theme-color" content="#faf9f5" media="(prefers-color-scheme: light)">
+<meta name="theme-color" content="#191918" media="(prefers-color-scheme: dark)">
+<link rel="icon" href="icon.svg" type="image/svg+xml">
+<link rel="apple-touch-icon" href="icon-180.png">
+<link rel="manifest" href="manifest.webmanifest">
+<link rel="stylesheet" href="style.css">
+</head>
+<body>
+<div class="sx" id="screener">
+
+<header id="top">
+  <h1 class="sx-title"><a href="#">Stock Screener</a></h1>
+  <p class="sx-lede" id="summary">Right now <b data-count="finviz">—</b> stocks pass the Finviz screen, <b data-count="finvizSmall">—</b> of them under $5B. <b data-count="small">—</b> of those small ones also grew sales and earnings over 10%, the Investing 102 checks, and <b data-count="smallChart">—</b> of those have the chart OK.</p>
+  <p class="sx-note sx-head-note">The three classic screens: <span data-count="value">—</span> pass value, <span data-count="quality">—</span> quality and <span data-count="growth">—</span> growth; <span data-count="multi">—</span> pass two or more.</p>
+  <p class="sx-note sx-head-note" id="freshness">Rebuilt every night from SEC filings and the day's closing prices.</p>
+  <p class="sx-note sx-head-note">A screen gives you a shortlist to research. It doesn't tell you what to buy.</p>
+  <form class="sx-check" id="check-form" autocomplete="off" role="search">
+    <label for="check-input">Check any stock</label>
+    <input id="check-input" name="ticker" type="text" inputmode="text" autocapitalize="characters" spellcheck="false" placeholder="Ticker or company" maxlength="40" aria-autocomplete="list" aria-controls="check-sug" aria-expanded="false">
+    <button class="sx-btn" type="submit">Check</button>
+    <ul class="sx-sug" id="check-sug" role="listbox" hidden></ul>
+  </form>
+  <p class="sx-msg" id="check-msg" hidden></p>
+</header>
+
+<div id="lists">
+  <nav class="sx-tabs" role="tablist" aria-label="Screens">
+    <button class="sx-tab" type="button" role="tab" data-tab="eight" aria-selected="true">8-stock plan<b data-count="small"></b></button>
+    <button class="sx-tab" type="button" role="tab" data-tab="finviz" aria-selected="false">Finviz screen<b data-count="finviz"></b></button>
+    <button class="sx-tab" type="button" role="tab" data-tab="overlap" aria-selected="false">Best overlap<b data-count="multi"></b></button>
+    <button class="sx-tab" type="button" role="tab" data-tab="value" aria-selected="false">Value<b data-count="value"></b></button>
+    <button class="sx-tab" type="button" role="tab" data-tab="quality" aria-selected="false">Quality<b data-count="quality"></b></button>
+    <button class="sx-tab" type="button" role="tab" data-tab="growth" aria-selected="false">Growth<b data-count="growth"></b></button>
+  </nav>
+
+  <div class="sx-ctl" id="controls">
+    <input type="search" id="filter" placeholder="Search this list" aria-label="Filter by ticker or name">
+    <label for="sort">Sort</label>
+    <select id="sort">
+      <option value="default">Screen default</option>
+      <option value="ps">Lowest P/S</option>
+      <option value="pe">Lowest P/E</option>
+      <option value="roe">Highest ROE</option>
+      <option value="growth">Fastest quarterly EPS growth</option>
+      <option value="high">Closest to 52-week high</option>
+      <option value="cap">Biggest companies</option>
+      <option value="earnings">Earnings soonest (estimated)</option>
+    </select>
+  </div>
+
+  <section data-panel="eight">
+    <ul class="sx-rules" aria-label="8-stock plan rules"><li>Passes the Finviz screen</li><li>Under $5B</li><li>Sales and EPS up over 10%</li><li>Chart: above 200-day</li><li>Hold 3 to 5 years, sell at 4×</li></ul>
+    <p class="sx-intro">The 8-stock plan: own 7 or 8 small companies in equal amounts, hold them 3 to 5 years, and when one goes up 4×, sell it and put the whole amount into your next pick. These stocks pass the Finviz screen, are under $5B, and grew both sales and earnings over 10% (the Investing 102 checks). "Chart OK" ones are above their 200-day average and come first. The rest are below it; the chart is the final go-ahead, so they wait.</p>
+    <p class="sx-p" id="market-check" hidden>Market check: SPY, a fund that tracks the S&amp;P 500, last closed at $<span data-m="close">—</span>, which is <span data-m="fromHigh">—</span>% from its 52-week high of $<span data-m="high52">—</span>. <span data-mode="normal" hidden>That's no crash, so the default holds: stay under $5B.</span><span data-mode="correction" hidden>That's a correction but not a crash, so the under-$5B rule still holds.</span><span data-mode="crash" hidden>That's a crash by the usual measure (down 20% or more). In a crash the plan also allows undervalued big companies, so look at the other tabs too.</span></p>
+    <p class="sx-watch">Reality check: a 4× takes about 59% a year over 3 years, or 32% a year over 5. The S&amp;P 500 has averaged roughly 10% a year. Expecting 3 of 8 picks to go up 4× is an assumption, not a tested statistic, and putting a whole gain into one new pick means one miss can erase it. Miners, shippers and metal makers often look cheapest right when their profits peak.</p>
+    <ul class="sx-list" data-list="eight" aria-label="8-stock plan candidates"></ul>
+  </section>
+
+  <section data-panel="finviz" hidden>
+    <ul class="sx-rules" aria-label="Finviz screen rules"><li>P/S under 2</li><li>LT debt/equity under 0.5</li><li>Net margin positive</li><li>P/B under 5</li></ul>
+    <p class="sx-intro">A Finviz screen for companies that are cheap compared with sales, light on debt and profitable, sorted by market cap, biggest first. The focus is companies under $5B, but the big ones stay in the list so you don't miss an idea. This list also requires a market cap over $300M and 200K+ shares traded a day, so it's shorter than the same screen on Finviz. For the exact version without those floors, open the “Finviz screen” link under “How the screens are built” at the bottom of this page.</p>
+    <p class="sx-watch">Watch out: this screen only checks price, debt and profit. A stock can pass while its sales shrink or its price keeps falling. The Investing 102 checks, growth and then the chart, come next: that's the 8-stock plan tab.</p>
+    <ul class="sx-list" data-list="finviz" aria-label="Stocks passing the Finviz screen"></ul>
+  </section>
+
+  <section data-panel="overlap" hidden>
+    <p class="sx-intro">These stocks pass two or more of the three classic screens (value, quality and growth), like cheap and high quality, or high quality and fast growing.</p>
+    <ul class="sx-list" data-list="overlap" aria-label="Stocks passing two or more screens"></ul>
+  </section>
+
+  <section data-panel="value" hidden>
+    <ul class="sx-rules" aria-label="Value screen rules"><li>P/E under 15</li><li>P/B under 2</li><li>Debt/equity under 0.5</li><li>Quick ratio over 1.5</li></ul>
+    <p class="sx-intro">Inspired by Benjamin Graham: cheap compared with earnings and assets, low debt, and plenty of cash to pay its bills.</p>
+    <p class="sx-watch">Watch out: cheap stocks can stay cheap. Check what the assets are really worth and whether the earnings will last. These ratios alone don't give you a margin of safety.</p>
+    <ul class="sx-list" data-list="value" aria-label="Value screen results"></ul>
+  </section>
+
+  <section data-panel="quality" hidden>
+    <ul class="sx-rules" aria-label="Quality screen rules"><li>ROE over 15%</li><li>Net margin over 10%</li><li>EPS growth over 10%</li><li>Debt/equity under 0.5</li></ul>
+    <p class="sx-intro">Inspired by Warren Buffett: businesses that earn a lot on their owners' money, keep a healthy slice of every sale and don't lean on debt.</p>
+    <p class="sx-watch">Watch out: a great business can still be a bad buy at the wrong price. Check the valuation, the cash flow and how well it keeps competitors away.</p>
+    <ul class="sx-list" data-list="quality" aria-label="Quality screen results"></ul>
+  </section>
+
+  <section data-panel="growth" hidden>
+    <ul class="sx-rules" aria-label="Growth screen rules"><li>EPS growth last year over 25%</li><li>Quarterly EPS growth over 25%</li><li>Quarterly sales growth over 25%</li><li>ROE over 15%</li></ul>
+    <p class="sx-intro">Inspired by William O'Neil: companies whose earnings and sales are both growing fast, right now, with strong returns.</p>
+    <p class="sx-watch">Watch out: fast growth alone isn't a reason to buy. Check the chart, the overall market trend, the debt, and your exit plan.</p>
+    <ul class="sx-list" data-list="growth" aria-label="Growth screen results"></ul>
+  </section>
+</div>
+
+<section class="sx-stock" id="stock" hidden aria-live="polite">
+  <button class="sx-btn ghost sx-back" type="button" data-back>← Back to the lists</button>
+  <div id="stock-body"></div>
+  <button class="sx-btn ghost sx-back" type="button" data-back>← Back to the lists</button>
+</section>
+
+<footer class="sx-foot" id="help">
+  <details id="glossary">
+    <summary>What every number means</summary>
+    <dl class="sx-gloss">
+      <dt>P/S (price to sales)</dt><dd>The company's market value divided by a year of sales. Under 2 means you pay less than $2 for each $1 it sells in a year. It's the first number this screener checks, and it works even when profits are small.</dd>
+      <dt>P/S ÷ net margin</dt><dd>Roughly the P/E. P/S ignores how much of each sale turns into profit, so a P/S of 1 with a 2% margin is about 50 times earnings, while a P/S of 9 with a 58% margin is about 16.</dd>
+      <dt>Long-term debt/equity</dt><dd>Debt due after more than a year, divided by shareholders' equity. It's the debt filter in the Finviz screen. Under 0.5 means lenders fund less than a third of the business.</dd>
+      <dt>Cash vs debt</dt><dd>Cash and short-term investments divided by debt. Over 1 means the company holds more cash than it owes, the ideal balance sheet.</dd>
+      <dt>Cyclical</dt><dd>A business whose profits swing with the economy or with prices like oil and metals: energy, materials and consumer cyclicals such as carmakers and homebuilders, plus industries like chips, shipping and airlines. They often look cheapest right when profits peak.</dd>
+      <dt>P/E (price to earnings)</dt><dd>The company's market value divided by a year of profit: how many dollars you pay for $1 of yearly profit. The market often sits around 20 to 25. Under 15 is cheap, but cheap can mean a bargain or a business in trouble.</dd>
+      <dt>P/B (price to book)</dt><dd>Market value compared with book value (what the company owns minus what it owes). Under 2 means you aren't paying much above its net assets. It matters most for asset-heavy businesses like banks, miners and manufacturers, and much less for software.</dd>
+      <dt>Debt/equity</dt><dd>Total debt divided by shareholders' equity. Under 0.5 means owners, not lenders, fund most of the business, so it can survive a bad year.</dd>
+      <dt>Quick ratio</dt><dd>Current assets minus inventory, divided by bills due within a year. Over 1 means it can pay them without selling inventory. The classic value screen uses the current ratio, which also counts inventory; see the note at the bottom.</dd>
+      <dt>ROE (return on equity)</dt><dd>A year's profit as a percentage of shareholders' equity. Buffett's favourite: how much profit management squeezes out of the owners' money. Over 15% is strong. Heavy debt or big buybacks can inflate it, so check debt/equity too.</dd>
+      <dt>Net margin</dt><dd>How many cents of profit the company keeps from each dollar of sales. Over 10% usually means pricing power.</dd>
+      <dt>EPS growth (year and quarter)</dt><dd>Growth in earnings per share. The yearly figure compares the last full fiscal year with the year before; the quarterly figure compares the latest quarter with the same quarter a year earlier. When the earlier figure was a loss, the change is measured against the size of that loss.</dd>
+      <dt>Sales growth (quarter)</dt><dd>Revenue growth versus the same quarter last year. Sales are harder to dress up than profit, so fast sales growth backs up fast earnings growth.</dd>
+      <dt>vs 50-day and 200-day average</dt><dd>How far the price sits above or below its average close over the last 50 or 200 trading days. Above both usually means an uptrend; below both, a downtrend.</dd>
+      <dt>From 52-week high</dt><dd>How far the price is below its highest point of the past year. O'Neil liked leaders near their highs, not stocks that keep falling.</dd>
+      <dt>RSI</dt><dd>A 0 to 100 momentum gauge. Over 70 means the stock has run up fast (stretched); under 30 means it has been sold hard (beaten down).</dd>
+      <dt>Earnings date</dt><dd>When the company reports next. This site estimates it from the company's own past report dates, so treat it as “around then.” Stocks often jump or drop 10% or more that day, so check the exact date with the company before you buy.</dd>
+      <dt>Average volume</dt><dd>Shares traded on a typical day over the last 30 trading days. More volume means you can buy and sell quickly at a fair price.</dd>
+      <dt>Insider trades (Form 4)</dt><dd>Executives and directors must report every trade in their company's stock on a Form 4. Open-market buys, especially by several insiders at once, can be a strong signal; open the Form 4 link on a stock's page to see what each one was.</dd>
+      <dt>Market cap and small caps</dt><dd>Market cap is the share price times the number of shares: what the whole company is worth on the market. The 8-stock plan stays under $5B. Indexes usually call $300M to $2B small and $2B to $10B mid-sized.</dd>
+      <dt>4× and the market check</dt><dd>A 4× is a stock that quadruples; Peter Lynch called a 10× a ten-bagger. The market check compares SPY, a fund that tracks the S&amp;P 500, with its 52-week high. A drop of 10% is usually called a correction, and 20% or more a bear market or crash.</dd>
+    </dl>
+  </details>
+  <details id="method">
+    <summary>How the screens are built</summary>
+    <div class="scroll">
+      <table class="sx-tbl">
+        <thead><tr><th>Original filter</th><th>What this screener uses</th></tr></thead>
+        <tbody>
+          <tr><td>P/E under 15</td><td>Same, positive P/E only</td></tr>
+          <tr><td>P/B under 2</td><td>Same</td></tr>
+          <tr><td>Debt/equity under 0.5</td><td>Total debt ÷ equity from the latest balance sheet, and long-term debt ÷ equity under 0.5 too</td></tr>
+          <tr><td>Current ratio over 1.5</td><td>Quick ratio over 1.5 (stricter)</td></tr>
+          <tr><td>ROE over 15%</td><td>Same: the last 12 months' profit over the average of this year's and last year's equity</td></tr>
+          <tr><td>Net margin over 10%</td><td>Same, last 12 months</td></tr>
+          <tr><td>EPS growth past 5 years over 10%</td><td>EPS growth last year over 10%</td></tr>
+          <tr><td>EPS growth this year over 25%</td><td>EPS growth last full fiscal year over 25%</td></tr>
+          <tr><td>EPS growth qtr over qtr over 25%</td><td>Same, vs the same quarter last year</td></tr>
+          <tr><td>Sales growth qtr over qtr over 25%</td><td>Same, vs the same quarter last year</td></tr>
+          <tr><td>Check liquidity</td><td>Added: US-listed common stocks only, market cap over $300M, over 200K shares a day (30-day average)</td></tr>
+          <tr><td>Finviz screen: P/S under 2, LT debt/equity under 0.5, net margin positive, P/B under 5, sorted by market cap</td><td>Finviz screen tab: same rules, plus positive equity, $300M+ market cap and 200K+ shares a day. The “Finviz screen” link below has the version without size or volume floors.</td></tr>
+          <tr><td>Investing 102: revenue growth, earnings growth, chart as the final go-ahead</td><td>Sales growth (latest quarter vs a year earlier) and last year's EPS growth both over 10%; price above its 200-day average counts as chart OK. The 10% bar is a judgment call: the original only says growing.</td></tr>
+          <tr><td>8-stock plan: under $5B, hold 3 to 5 years, sell at 4×</td><td>8-stock plan tab: the Finviz screen, under $5B, plus the Investing 102 growth checks, with chart-OK stocks first. The market check counts a 20%+ drop in the S&amp;P 500 as the crash exception. Each stock's page shows its 4× price.</td></tr>
+        </tbody>
+      </table>
+    </div>
+    <p class="sx-gloss">The quick ratio leaves out inventory, so every stock shown also passes the current-ratio test, but a few inventory-heavy companies get left out. Each stock's page shows its yearly record so you can check the long-term growth yourself. Because these figures are worked out from SEC filings rather than bought from a data vendor, they can differ a little from Finviz's.</p>
+    <p class="sx-gloss">Compare with the original filters on Finviz:</p>
+    <div class="sx-links">
+      <a href="https://finviz.com/screener.ashx?v=121&amp;f=fa_ltdebteq_u0.5,fa_netmargin_pos,fa_pb_u5,fa_ps_u2&amp;ft=4&amp;o=-marketcap" target="_blank" rel="noopener">Finviz screen</a>
+      <a href="https://finviz.com/screener.ashx?v=111&amp;f=fa_curratio_o1.5,fa_debteq_u0.5,fa_pb_u2,fa_pe_u15" target="_blank" rel="noopener">Value on Finviz</a>
+      <a href="https://finviz.com/screener.ashx?v=111&amp;f=fa_debteq_u0.5,fa_eps5years_o10,fa_netmargin_o10,fa_roe_o15" target="_blank" rel="noopener">Quality on Finviz</a>
+      <a href="https://finviz.com/screener.ashx?v=111&amp;f=fa_epsqoq_o25,fa_epsyoy_o25,fa_roe_o15,fa_salesqoq_o25" target="_blank" rel="noopener">Growth on Finviz</a>
+    </div>
+  </details>
+  <details id="sources">
+    <summary>Where the numbers come from</summary>
+    <div class="sx-gloss">
+      <p><b>Company financials</b> come from the SEC: the sales, profit, cash flow and balance-sheet figures each company tags in its own 10-Q and 10-K reports. The SEC publishes them as bulk files every night, and this site works out the ratios itself.</p>
+      <p><b>Prices</b> are each trading day's close, high and volume from Massive (formerly Polygon.io), fetched after midnight Eastern time. Averages, the 52-week high, RSI and beta are worked out from those closes.</p>
+      <p><b>Sectors</b> come from each company's SEC industry code, so a few companies sit in a different sector than a broker would show.</p>
+      <p><b>What's left out:</b> foreign companies that file 20-F reports (like most ADRs), funds, warrants and preferred shares. Analyst ratings, price targets and earnings estimates aren't free to republish, so they aren't here.</p>
+      <p id="coverage"></p>
+    </div>
+  </details>
+  <p class="sx-note">Research tool, not financial advice. Every figure is worked out automatically from SEC filings and closing prices, and it can lag or contain errors; check the filings before acting.</p>
+</footer>
+</div>
+<script src="app.js"></script>
+</body>
+</html>
