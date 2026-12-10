@@ -185,23 +185,63 @@ def update(net, store, today, deadline):
     return fetched
 
 
-def adjust_splits(net, store, today, watch):
-    """Re-downloads the price history of stocks that split since the last run.
+def recent_splits(net, store, today, days=400):
+    """Every split of the past `days` days: {ticker: [(execution date, new shares per old share)]}.
+
+    Used twice: to re-download prices of stocks that just split, and to bring share counts from
+    filings made before a split up to date. Saved in the store in case Massive can't be reached."""
+    path = os.path.join(store.root, "splits.json")
+    since = (today - timedelta(days=days)).isoformat()
+    yesterday = (today - timedelta(days=1)).isoformat()
+    url = f"/stocks/v1/splits?execution_date.gte={since}&execution_date.lte={yesterday}&limit=5000"
+    rows = []
+    try:
+        for _ in range(10):
+            data = net.massive_json(url)
+            rows += data.get("results") or []
+            url = data.get("next_url")
+            if not url:
+                break
+        with open(path, "w") as f:
+            json.dump({"fetched": today.isoformat(), "rows": rows}, f)
+    except NetError as e:
+        log(f"Splits: couldn't check ({e}); using the saved list")
+        try:
+            with open(path) as f:
+                rows = json.load(f)["rows"]
+        except (OSError, ValueError, KeyError):
+            rows = []
+    out = {}
+    for s in rows:
+        t, when = s.get("ticker"), s.get("execution_date")
+        a, b = s.get("split_from"), s.get("split_to")
+        if t and when and isinstance(a, (int, float)) and isinstance(b, (int, float)) and a > 0 and b > 0:
+            out.setdefault(t, []).append((when, b / a))
+    log(f"Splits: {sum(len(v) for v in out.values())} in the past {days} days")
+    return out
+
+
+def split_factor(splits, ticker, after):
+    """How many shares each share as of `after` (a date string) has become since."""
+    f = 1.0
+    for when, ratio in splits.get(ticker, []):
+        if after and when > after:
+            f *= ratio
+    return f
+
+
+def adjust_splits(net, store, today, watch, splits):
+    """Re-downloads the price history of stocks that split in the past 30 days.
 
     watch is the set of tickers worth the call (the common stocks the site lists)."""
     since = (today - timedelta(days=30)).isoformat()
-    yesterday = (today - timedelta(days=1)).isoformat()
-    try:
-        data = net.massive_json(f"/stocks/v1/splits?execution_date.gte={since}&execution_date.lte={yesterday}&limit=5000")
-    except NetError as e:
-        log(f"Splits: couldn't check ({e}); trying again tomorrow")
-        return []
     done = store.state["splits"]
     todo = []
-    for s in data.get("results") or []:
-        key = f"{s.get('ticker')}|{s.get('execution_date')}"
-        if s.get("ticker") in watch and key not in done:
-            todo.append((s["ticker"], s["execution_date"], key))
+    for ticker, events in splits.items():
+        for when, _ in events:
+            key = f"{ticker}|{when}"
+            if when >= since and ticker in watch and key not in done:
+                todo.append((ticker, when, key))
     days = sorted(d for d, n in store.days().items() if n)
     if not todo or not days:
         for _, _, key in todo:

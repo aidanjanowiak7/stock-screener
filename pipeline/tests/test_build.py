@@ -69,7 +69,8 @@ class TwoNights(unittest.TestCase):
         self.assertIsNone(self.page("ACMR")["notListed"])
 
     def test_warrant_and_otc_tickers_are_left_out(self):
-        tickers = {t for t, _, _ in json.load(open(os.path.join(self.tmp.name, "out", "data", "tickers.json")))}
+        with open(os.path.join(self.tmp.name, "out", "data", "tickers.json")) as f:
+            tickers = {t for t, _, _ in json.load(f)}
         self.assertNotIn("ACMRW", tickers)
         self.assertNotIn("OTCX", tickers)
         self.assertIn("CLS.B", tickers)                  # SEC's CLS-B becomes CLS.B

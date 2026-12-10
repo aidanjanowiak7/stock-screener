@@ -121,8 +121,10 @@ def next_report(dates, today):
 
 
 # --- Fundamentals ----------------------------------------------------------------------------
-def fundamentals(f, price, today):
-    """Valuation, balance-sheet, cash-flow and growth figures. Ratios stay decimals."""
+def fundamentals(f, price, today, shares=None):
+    """Valuation, balance-sheet, cash-flow and growth figures. Ratios stay decimals.
+
+    shares overrides the filing's share count (the build passes it adjusted for later splits)."""
     q, fy, bs = f["q"], f["fy"], f.get("bs") or {}
     ends = [s[0][0] for s in (q["revenue"], q["netIncome"]) if s]
     ends += [s[0][0] for s in (fy["revenue"], fy["netIncome"]) if s]
@@ -146,7 +148,7 @@ def fundamentals(f, price, today):
     eps_year = None
     if len(eps_y) >= 2 and 350 <= F.days(eps_y[0][0], eps_y[1][0]) <= 380:
         eps_year = growth(eps_y[0][1], eps_y[1][1])
-    sh = (f.get("shares") or {}).get("val")
+    sh = shares if shares is not None else (f.get("shares") or {}).get("val")
     cap = price * sh if ok(price) and ok(sh) else None
     if cap is not None and not 1e6 <= cap <= 3e13:
         cap = None  # a share count off by a factor of 1,000 or so: better no number than a wrong one
@@ -201,6 +203,17 @@ def fundamentals(f, price, today):
         "epsGrowthYear": eps_year,
         "dividendYield": div(dps, price) if ok(dps) and dps > 0 else 0.0 if ok(price) else None,
     }
+
+
+def revalue(rec, cap):
+    """Sets a new market value on a stock's record and redoes the ratios that use it."""
+    rec["marketCap"] = cap if ok(cap) else None
+    cap = rec["marketCap"]
+    rev, ni, eq, fcf = rec.get("revenue"), rec.get("netIncome"), rec.get("equity"), rec.get("fcf")
+    rec["ps"] = div(cap, rev) if ok(rev) and rev > 0 else None
+    rec["pe"] = div(cap, ni) if ok(ni) and ni > 0 else None
+    rec["pb"] = div(cap, eq) if ok(eq) and eq > 0 else None
+    rec["pfcf"] = div(cap, fcf) if ok(fcf) and fcf > 0 else None
 
 
 def profile(meta, sec_name):

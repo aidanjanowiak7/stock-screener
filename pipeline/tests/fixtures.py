@@ -111,6 +111,8 @@ class Company:
         book_mult = extra.get("bs_book", 0)
         ttm = sum(self.q[e]["rev"] for e in self.ends[-4:])
         self.target_price = self.ps * ttm / self.shares
+        if extra.get("split"):
+            self.target_price /= extra["split"]  # today's price is after the split; the filings count old shares
         mcap = self.target_price * self.shares
         self.equity = mcap / book_mult if book_mult else max(self.ltd * 2.5, ttm * 0.6)
         if extra.get("burn"):

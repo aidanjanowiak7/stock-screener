@@ -68,6 +68,8 @@ INSTANT = {
 BS_DATE_TAGS = ["Assets", "AssetsCurrent", "LiabilitiesCurrent", "StockholdersEquity", "LiabilitiesAndStockholdersEquity"]
 DEBT_GROUPS = ("ltdTotal", "ltdNoncur", "ltdOther", "ltdCur", "debtCur", "stBorrow")
 
+AVERAGES = {"dilutedShares"}  # figures that are averages over their period, not totals
+
 Q_MIN, Q_MAX = 80, 100          # a quarter is 80-100 days (13- and 14-week quarters included)
 Y_MIN, Y_MAX = 350, 380         # a fiscal year is 350-380 days (52- and 53-week years included)
 
@@ -143,7 +145,25 @@ def duration_series(items):
     return q, fy
 
 
-def pick_flow(gaap, tags, unit):
+def average_series(items):
+    """Share counts are averages over their period, so each period keeps its own figure.
+
+    Subtracting a 9-month average from a 12-month one gives nonsense, so there are no
+    differences here: each end date gets the figure of the shortest period that ends on it."""
+    def key(f):
+        if not (f.get("start") and f.get("end") and _num(f.get("val"))):
+            return None
+        return (f["start"], f["end"])
+
+    best = {}
+    for (s, e), f in _latest_filed(items, key).items():
+        n = days(e, s) + 1
+        if Q_MIN <= n <= Y_MAX and (e not in best or n < best[e][0]):
+            best[e] = (n, f["val"])
+    return {e: v for e, (_, v) in best.items()}, {}
+
+
+def pick_flow(gaap, tags, unit, average=False):
     """Merges the tags a company used for one line, preferring the earliest tag that's current.
 
     Returns (quarters {end: value}, years {end: value}, tag used for the newest figures)."""
@@ -152,7 +172,7 @@ def pick_flow(gaap, tags, unit):
         items = gaap.get(t, {}).get("units", {}).get(unit)
         if not items:
             continue
-        q, fy = duration_series(items)
+        q, fy = average_series(items) if average else duration_series(items)
         if not q and not fy:
             continue
         found.append((t, q, fy, max(list(q) + list(fy))))
@@ -235,7 +255,7 @@ def extract(cf):
     out = {"name": cf.get("entityName") or "", "q": {}, "fy": {}, "tags": {}}
 
     for name, (tags, unit) in FLOW.items():
-        q, fy, tag = pick_flow(gaap, tags, unit)
+        q, fy, tag = pick_flow(gaap, tags, unit, average=name in AVERAGES)
         out["q"][name] = newest_first(q, 12)
         out["fy"][name] = newest_first(fy, 7)
         out["tags"][name] = tag
@@ -274,6 +294,11 @@ def extract(cf):
 
     out["bs"] = balance_sheet(gaap)
     out["shares"] = shares(gaap, dei, out)
+    pf = [f for f in ((dei.get("EntityPublicFloat") or {}).get("units") or {}).get("USD", [])
+          if f.get("end") and _num(f.get("val"))]
+    if pf:
+        newest = max(pf, key=lambda f: (f["end"], f.get("filed") or ""))
+        out["float"] = {"end": newest["end"], "val": float(newest["val"])}
     return out
 
 
@@ -355,14 +380,17 @@ def shares(gaap, dei, out):
         out["fy"]["dilutedShares"][0][1] if out["fy"]["dilutedShares"] else None)
     bs = out["bs"] or {}
     latest = out["q"]["revenue"][0][0] if out["q"]["revenue"] else (bs.get("end"))
+    filed = out.get("lastFiled") or latest
     if cover and cover > 0:
         recent = latest is None or days(cover_end, latest) >= -200
-        if recent and (not dil or 0.5 <= cover / dil <= 2):
+        # A cover page that lists only one of several share classes comes out well below the
+        # diluted count, which covers them all.
+        if recent and (not dil or 0.8 <= cover / dil <= 1.25):
             return {"val": cover, "src": "cover", "end": cover_end}
     if dil and dil > 0:
-        return {"val": float(dil), "src": "diluted"}
+        return {"val": float(dil), "src": "diluted", "end": filed}
     if bs.get("sharesOut"):
-        return {"val": bs["sharesOut"], "src": "balance"}
+        return {"val": bs["sharesOut"], "src": "balance", "end": filed}
     if cover and cover > 0:
         return {"val": cover, "src": "cover", "end": cover_end}
     return None

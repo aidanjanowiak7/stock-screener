@@ -29,6 +29,10 @@ import sec  # noqa: E402
 from net import Net, NetError, log  # noqa: E402
 
 TICKER_OK = re.compile(r"^[A-Z][A-Z0-9.]{0,9}$")
+# Securities Massive sometimes files under common stock that aren't: preferred shares, notes, units.
+NOT_COMMON = re.compile(r"\b(preferred|depositary|warrants?|rights?|units?|notes?|debentures?|"
+                        r"convertible|trust preferred|subordinated)\b", re.I)
+NAME_TAIL = re.compile(r",?\s+(class [a-z]\s+)?(common stock|common shares|ordinary shares)(\s+class [a-z])?$", re.I)
 CHART_DAYS = 452          # 252 days shown plus 200 to start the 200-day average
 SPLIT_SUFFIXES = ("W", "WS", "U", "R", "RT")
 
@@ -61,6 +65,47 @@ def nice_name(name):
     return " ".join(w if w in keep else w.capitalize() for w in name.split())
 
 
+def tidy_name(name):
+    """'Sandisk Corporation Common Stock' -> 'Sandisk Corporation'; keeps a share class."""
+    m = NAME_TAIL.search(name or "")
+    if not m:
+        return name or ""
+    cls = (m.group(1) or m.group(3) or "").strip()
+    return (name[:m.start()] + (f" {cls.title()}" if cls else "")).strip()
+
+
+def one_value_per_company(records, facts):
+    """Puts every share class of a company on the same market value, and drops values that
+    can't be right.
+
+    Share counts in filings can be in a different class's units (Berkshire counts Class A
+    equivalents, so Class B's price times that count is off 1,500 times). The SEC's public
+    float, the market value of shares outsiders held a few months back, catches that: a market
+    value under 5% of it comes from a share-count error, not a 95% crash."""
+    by_cik = {}
+    for t, r in records.items():
+        by_cik.setdefault(r["cik"], []).append(t)
+    fixed = 0
+    for cik, ts in by_cik.items():
+        fl = (facts.get(cik) or {}).get("float") if facts else None
+        flv = fl["val"] if fl and fl.get("val", 0) > 0 else None
+
+        def plausible(cap):
+            return M.ok(cap) and (flv is None or cap >= 0.05 * flv)
+
+        good = [t for t in ts if plausible(records[t].get("marketCap"))]
+        if good:
+            anchor = max(good, key=lambda t: records[t].get("dollarVolume") or 0)
+            cap = records[anchor]["marketCap"]
+        else:
+            cap = None
+        for t in ts:
+            if records[t].get("marketCap") != cap:
+                fixed += 1
+                M.revalue(records[t], cap)
+    return fixed
+
+
 def clean(x, k=4):
     """Rounds floats and turns NaN/inf into None so the JSON stays valid."""
     if isinstance(x, float):
@@ -84,7 +129,7 @@ def pick_universe(rows, cs):
         if not TICKER_OK.match(t) or r["exchange"].upper() == "OTC":
             continue
         if cs is not None:
-            if t not in cs:
+            if t not in cs or NOT_COMMON.search(cs[t][1] or ""):
                 continue
         else:
             # Without Massive's list, drop the obvious warrants, units and rights of the same company.
@@ -243,7 +288,8 @@ def main():
     # 2. Prices.
     deadline = started + args.minutes * 60
     P.update(net, store, today, deadline)
-    P.adjust_splits(net, store, today, set(universe) | {"SPY"})
+    splits = P.recent_splits(net, store, today)
+    P.adjust_splits(net, store, today, set(universe) | {"SPY"}, splits)
     latest = P.latest_day(store)
     if not latest:
         print("::error::No price data yet. Check MASSIVE_API_KEY and the Massive status page.")
@@ -277,11 +323,15 @@ def main():
         if m.get("error"):
             m = {}
         prof = M.profile(m, row["name"])
-        name = (cs or {}).get(t, [None, ""])[1] if cs else ""
+        name = tidy_name((cs or {}).get(t, [None, ""])[1]) if cs else ""
         rec = {"ticker": t, "cik": row["cik"], "exchange": row["exchange"], **prof, **pstats,
                "name": name or nice_name(prof["name"] or row["name"]), "_facts": f, "_meta": m}
         if f:
-            rec.update(M.fundamentals(f, pstats["price"], today))
+            # Filings made before a split count the old shares: bring them up to date.
+            sh = f.get("shares") or {}
+            factor = P.split_factor(splits, t, sh.get("end"))
+            rec.update(M.fundamentals(f, pstats["price"], today, shares=sh["val"] * factor if sh.get("val") else None))
+            rec["splitFactor"] = factor
             rec["usd"] = f.get("usd", True)
             rec["ifrs"] = f.get("ifrs", False)
         else:
@@ -291,6 +341,7 @@ def main():
         rec.update({"lastReport": last, "nextReport": nxt, "reportBasis": basis})
         records[t] = rec
     log(f"Records: {len(records)} stocks with prices ({errors} unreadable fact files)")
+    log(f"Market values reconciled across share classes or dropped as implausible: {one_value_per_company(records, facts)}")
 
     # 5. Screens.
     lists, counts, member = S.run(records)
