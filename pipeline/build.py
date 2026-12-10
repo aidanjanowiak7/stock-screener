@@ -11,6 +11,7 @@ Needs two settings (GitHub repository secrets, passed in as environment variable
 import argparse
 import gzip
 import json
+import math
 import os
 import re
 import shutil
@@ -33,10 +34,11 @@ TICKER_OK = re.compile(r"^[A-Z][A-Z0-9.]{0,9}$")
 # Words in Massive's name that mark a listing as something other than the company's common equity:
 # preferreds and their depositary shares, notes, warrants, rights, SPAC units. They follow the
 # issuer's own name, so a match at the very start (Preferred Bank, Unit Corporation) is the
-# company's name. A partnership's "common units" or "depositary units" are its common equity.
+# company's name. A partnership's "common units", "class A units" or "depositary units" are its
+# common equity.
 NOT_COMMON = re.compile(
     r"\b(preferred|(?<!american )depositary shares?|warrants?|rights?|notes?|debentures?|convertible|"
-    r"subordinated|(?<!common )(?<!partnership )(?<!partner )(?<!depositary )units?)\b", re.I)
+    r"subordinated|(?<!common )(?<!partnership )(?<!partner )(?<!depositary )(?<!class [a-z] )units?)\b", re.I)
 NAME_TAIL = re.compile(r",?\s+(class [a-z]\s+)?(common stock|common shares|ordinary shares)(\s+class [a-z])?$", re.I)
 CHART_DAYS = 452          # 252 days shown plus 200 to start the 200-day average
 SPLIT_SUFFIXES = ("W", "WS", "U", "R", "RT")
@@ -90,7 +92,7 @@ def one_value_per_company(records, facts):
     by_cik = {}
     for t, r in records.items():
         by_cik.setdefault(r["cik"], []).append(t)
-    fixed = 0
+    changes = []
     for cik, ts in by_cik.items():
         fl = (facts.get(cik) or {}).get("float") if facts else None
         flv = fl["val"] if fl and fl.get("val", 0) > 0 else None
@@ -105,10 +107,45 @@ def one_value_per_company(records, facts):
         else:
             cap = None
         for t in ts:
-            if records[t].get("marketCap") != cap:
-                fixed += 1
+            old = records[t].get("marketCap")
+            if old != cap:
+                changes.append((t, old, cap))
                 M.revalue(records[t], cap)
-    return fixed
+    return changes
+
+
+def change_size(change):
+    _, old, new = change
+    return abs(math.log(new / old)) if M.ok(old) and M.ok(new) and old > 0 and new > 0 else 99.0
+
+
+def log_checks(records, changes):
+    """A few lines in each night's log to sanity-check market values against a broker."""
+    log(f"Market values reconciled across share classes or dropped as implausible: {len(changes)}")
+    for t, old, new in sorted(changes, key=change_size, reverse=True)[:12]:
+        log(f"  {t}: {S.cap_text(old) or 'none'} -> {S.cap_text(new) or 'dropped'}")
+    split = sorted((t, r["splitFactor"]) for t, r in records.items() if r.get("splitFactor", 1) != 1)
+    if split:
+        log("Share counts brought up to date for splits after the last filing: "
+            + ", ".join(f"{t} x{f:g}" for t, f in split))
+    seen, top = set(), []
+    for t, r in sorted(records.items(), key=lambda kv: kv[1].get("marketCap") or 0, reverse=True):
+        if len(top) == 15 or not r.get("marketCap"):
+            break
+        if r["cik"] not in seen:
+            seen.add(r["cik"])
+            top.append(f"{t} {S.cap_text(r['marketCap'])}")
+    log("Largest market values: " + ", ".join(top))
+    log("Spot check (compare with a broker app):")
+    for t in C.SPOT_CHECK:
+        r = records.get(t)
+        if not r:
+            log(f"  {t}: not in tonight's data")
+            continue
+        price, cap = r.get("price"), r.get("marketCap")
+        shares = f"{cap / price / 1e6:,.0f}M shares" if M.ok(cap) and M.ok(price) and price > 0 else "shares unknown"
+        ps = f"P/S {r['ps']:.2f}" if M.ok(r.get("ps")) else "P/S none"
+        log(f"  {t}: ${price:,.2f}, {shares}, market value {S.cap_text(cap) or 'none'}, {ps}")
 
 
 def clean(x, k=4):
@@ -360,7 +397,7 @@ def main():
         rec.update({"lastReport": last, "nextReport": nxt, "reportBasis": basis})
         records[t] = rec
     log(f"Records: {len(records)} stocks with prices ({errors} unreadable fact files)")
-    log(f"Market values reconciled across share classes or dropped as implausible: {one_value_per_company(records, facts)}")
+    log_checks(records, one_value_per_company(records, facts))
 
     # 5. Screens.
     lists, counts, member = S.run(records)

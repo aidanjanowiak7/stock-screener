@@ -17,6 +17,8 @@ CYCLICAL_SECTORS = ("Energy", "Basic Materials", "Consumer Cyclical")
 FINANCIAL_SECTOR = "Financial Services"
 
 # --- Prices -------------------------------------------------------------------
+# Printed in each night's log (price, shares, market value, P/S) to compare with a broker app.
+SPOT_CHECK = ("AAPL", "NVDA", "MU", "SNDK", "BRK.B", "HG")
 HISTORY_DAYS = 460            # trading days kept: a year shown plus 200 days to start the 200-day average
 FIRST_RUN_DAYS = 260          # on the very first run, fetch this many days and backfill the rest on later nights
 BACKFILL_CALLS_PER_RUN = 60   # older days fetched per night until HISTORY_DAYS is reached

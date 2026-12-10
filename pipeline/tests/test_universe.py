@@ -19,6 +19,7 @@ KEEP = [
     "Black Stone Minerals, L.P. Common units representing limited partner interests",
     "Icahn Enterprises L.P. Depositary Units representing Limited Partner Interests",
     "Brookfield Infrastructure Partners L.P. Limited Partnership Units",
+    "Plains GP Holdings, L.P. Class A Units representing Limited Partner Interests",
     "Futu Holdings Limited American Depositary Shares",
     "",
     None,
@@ -34,6 +35,9 @@ DROP = [
     "Example Inc. Rights",
     "Example Bancorp Fixed-to-Floating Rate Subordinated Debentures due 2031",
     "Example Trust Preferred Securities",
+    "Brookfield Property Partners L.P. 6.25% Class A Cumulative Redeemable Preferred Units, Series 1",
+    "OneIM Acquisition Corp. Units",
+    "Calamos Convertible Opportunities and Income Fund",
 ]
 
 
