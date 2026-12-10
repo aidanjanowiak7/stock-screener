@@ -77,7 +77,8 @@ Tests: `cd pipeline && python3 -m unittest discover -s tests`
 * **Prices**: Massive's daily bars (close, high, volume), adjusted for splits.
 * **Sectors**: from each company's SEC industry code, so a few differ from what a broker shows.
 * **Not covered**: foreign companies that file 20-F reports (most ADRs), funds, warrants and
-  preferred shares. No analyst ratings or estimates: those aren't free to republish.
+  preferred shares (each night's build log lists the listings it left out for that reason).
+  No analyst ratings or estimates: those aren't free to republish.
 * **Earnings dates are estimates** from each company's past report dates.
 * **Massive's terms**: the free plan is meant for individual use. This site shows daily closing
   prices and figures worked out from them to whoever has the link. That's fine for a few friends

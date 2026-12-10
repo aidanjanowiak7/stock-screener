@@ -30,8 +30,13 @@ from net import Net, NetError, log  # noqa: E402
 
 TICKER_OK = re.compile(r"^[A-Z][A-Z0-9.]{0,9}$")
 # Securities Massive sometimes files under common stock that aren't: preferred shares, notes, units.
-NOT_COMMON = re.compile(r"\b(preferred|depositary|warrants?|rights?|units?|notes?|debentures?|"
-                        r"convertible|trust preferred|subordinated)\b", re.I)
+# Words in Massive's name that mark a listing as something other than the company's common equity:
+# preferreds and their depositary shares, notes, warrants, rights, SPAC units. They follow the
+# issuer's own name, so a match at the very start (Preferred Bank, Unit Corporation) is the
+# company's name. A partnership's "common units" or "depositary units" are its common equity.
+NOT_COMMON = re.compile(
+    r"\b(preferred|(?<!american )depositary shares?|warrants?|rights?|notes?|debentures?|convertible|"
+    r"subordinated|(?<!common )(?<!partnership )(?<!partner )(?<!depositary )units?)\b", re.I)
 NAME_TAIL = re.compile(r",?\s+(class [a-z]\s+)?(common stock|common shares|ordinary shares)(\s+class [a-z])?$", re.I)
 CHART_DAYS = 452          # 252 days shown plus 200 to start the 200-day average
 SPLIT_SUFFIXES = ("W", "WS", "U", "R", "RT")
@@ -118,8 +123,15 @@ def clean(x, k=4):
 
 
 # ---------------------------------------------------------------------------------------------
+def not_common(name):
+    """True when Massive's name describes a preferred, note, warrant, right or unit, not common stock."""
+    return any(m.start() > 0 for m in NOT_COMMON.finditer(name or ""))
+
+
 def pick_universe(rows, cs):
-    """US-listed common stocks: SEC tickers that Massive lists as common stock (type CS)."""
+    """US-listed common stocks: SEC tickers that Massive lists as common stock (type CS).
+    Also returns the listings left out because Massive's name says they aren't common stock."""
+    left_out = {}
     by_cik = {}
     for r in rows:
         by_cik.setdefault(r["cik"], []).append(r["ticker"])
@@ -129,7 +141,10 @@ def pick_universe(rows, cs):
         if not TICKER_OK.match(t) or r["exchange"].upper() == "OTC":
             continue
         if cs is not None:
-            if t not in cs or NOT_COMMON.search(cs[t][1] or ""):
+            if t not in cs:
+                continue
+            if not_common(cs[t][1]):
+                left_out[t] = cs[t][1]
                 continue
         else:
             # Without Massive's list, drop the obvious warrants, units and rights of the same company.
@@ -137,7 +152,7 @@ def pick_universe(rows, cs):
             if any(t.startswith(s) and t[len(s):].lstrip(".") in SPLIT_SUFFIXES for s in sib):
                 continue
         out.setdefault(t, r)
-    return out
+    return out, left_out
 
 
 def sec_bulk(net, store_root, ciks, today, warnings):
@@ -282,8 +297,12 @@ def main():
     cs = P.common_stocks(net, store, today)
     if cs is None:
         warnings.append("Massive's common-stock list wasn't available; used a simpler filter")
-    universe = pick_universe(rows, cs)
+    universe, left_out = pick_universe(rows, cs)
     log(f"Universe: {len(universe)} US-listed common stocks")
+    if left_out:
+        log(f"Left out {len(left_out)} listings whose name says they aren't common stock:")
+        for t in sorted(left_out):
+            log(f"  {t}: {left_out[t][:100]}")
 
     # 2. Prices.
     deadline = started + args.minutes * 60
