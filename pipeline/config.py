@@ -17,6 +17,11 @@ CYCLICAL_SECTORS = ("Energy", "Basic Materials", "Consumer Cyclical")
 FINANCIAL_SECTOR = "Financial Services"
 
 # --- Prices -------------------------------------------------------------------
+# Share counts from Massive's ticker details, for stocks whose SEC filings give no usable count
+# (mostly companies with several share classes, which tag counts class by class).
+MASSIVE_SHARES_PER_RUN = 60   # new lookups a night (12 minutes at 5 calls a minute)
+MASSIVE_SHARES_DAYS = 30      # how long a looked-up count is kept
+
 # Printed in each night's log (price, shares, market value, P/S) to compare with a broker app.
 SPOT_CHECK = ("AAPL", "NVDA", "MU", "SNDK", "BRK.B", "HG")
 HISTORY_DAYS = 460            # trading days kept: a year shown plus 200 days to start the 200-day average

@@ -15,6 +15,9 @@ def gt(x, limit):
     return ok(x) and x > limit
 
 
+NO_VALUE = "There isn't enough SEC data to work out its market value."
+
+
 def why_not_listed(r):
     """Why a stock is left out of every screen, or None if it's eligible."""
     if r.get("shell"):
@@ -26,7 +29,7 @@ def why_not_listed(r):
     if not r.get("usd", True):
         return "It reports its results in a currency other than dollars."
     if not ok(r.get("marketCap")):
-        return "There isn't enough SEC data to work out its market value."
+        return NO_VALUE
     if r["marketCap"] < MIN_MARKET_CAP:
         return "Its market value is under $300M, the screens' floor."
     if not gt(r.get("avgVolume"), MIN_AVG_VOLUME):

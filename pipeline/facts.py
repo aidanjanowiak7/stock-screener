@@ -445,7 +445,7 @@ def shares(gaap, dei, out):
             for v, src, end in cands:
                 for k in (1000.0, 0.001):
                     if lo <= v * k / implied <= hi:
-                        return {"val": v * k, "src": src + "-rescaled", "end": end, "checked": True}
+                        return {"val": v * k, "src": src + "-rescaled", "end": end, "checked": True, "alt": v}
         if not cands:
             return {"val": implied, "src": "earnings", "end": implied_end, "checked": False}
 

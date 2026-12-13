@@ -304,6 +304,10 @@ class World:
         res.append({"T": "ACMRW", "c": 1.1, "h": 1.2, "v": 50_000, "t": 0})  # a warrant: not a common stock
         return {"status": "OK", "resultsCount": len(res), "adjusted": True, "results": res}
 
+    def details(self, url):
+        from net import NetError
+        return NetError("HTTP 404", 404, '{"status":"NOT_FOUND"}')
+
     def tickers(self, url):
         allt = [c.ticker for c in self.companies]
         if "cursor=2" in url:
@@ -357,6 +361,7 @@ class World:
             "companyfacts.zip": files["facts"],
             "submissions.zip": files["subs"],
             "/v2/aggs/grouped/": self.grouped,
+            "/v3/reference/tickers/": self.details,   # before the list route, which would also match
             "/v3/reference/tickers": self.tickers,
             "/stocks/v1/splits": self.splits,
             "/v2/aggs/ticker/": self.custom,

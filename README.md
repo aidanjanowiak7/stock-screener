@@ -77,8 +77,10 @@ Tests: `cd pipeline && python3 -m unittest discover -s tests`
 * **Prices**: Massive's daily bars (close, high, volume), adjusted for splits.
 * **Market value**: price times the share count in the company's latest filing, checked against
   the count its net income and earnings per share imply (filings sometimes tag shares 1,000
-  times off) and against the SEC's public float. A value that fails the checks is left blank,
-  and so is one for a company that hasn't tagged a current share count (Berkshire Hathaway).
+  times off), against the SEC's public float and against how much of the company trades each
+  day. Companies whose filings give no usable count (mostly ones with several share classes,
+  like Visa or Berkshire Hathaway) get Massive's count instead: up to 60 lookups a night, each
+  kept for 30 days. A value that fails every check is left blank.
 * **Sectors**: from each company's SEC industry code, so a few differ from what a broker shows.
 * **Not covered**: foreign companies that file 20-F reports (most ADRs), funds, warrants and
   preferred shares (each night's build log lists the listings it left out for that reason).

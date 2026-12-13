@@ -2,7 +2,11 @@
 
 import os
 import sys
+import tempfile
+import time
+import types
 import unittest
+from datetime import date, timedelta
 
 sys.path.insert(0, os.path.join(os.path.dirname(__file__), ".."))
 
@@ -175,6 +179,59 @@ class FloatChecks(unittest.TestCase):
         records = {"ONTO": self.rec(8.39e11, False, dv=5.6e6)}
         build.one_value_per_company(records, {9: {"float": {"end": "2025-06-30", "val": 2.28e7}}})
         self.assertIsNone(records["ONTO"]["marketCap"])
+
+
+class PickCount(unittest.TestCase):
+    def test_rescale_undone_when_turnover_is_impossible(self):
+        # Frontline: EPS implied a count 1,000 times smaller than the cover's 222.6M, so the cover
+        # was rescaled to 222,623 shares, which would be a $10M company trading $156M a day.
+        sh = {"val": 222_622.889, "src": "cover-rescaled", "checked": True, "alt": 222_622_889}
+        count, src, checked = build.pick_count(sh, 1.0, 44.74, 156.4e6)
+        self.assertEqual((count, src, checked), (222_622_889, "cover", False))
+
+    def test_rescale_kept_when_turnover_is_normal(self):
+        sh = {"val": 181_311_000.0, "src": "diluted-rescaled", "checked": True, "alt": 181_311}
+        self.assertEqual(build.pick_count(sh, 1.0, 62.25, 3e8), (181_311_000.0, "diluted-rescaled", True))
+
+    def test_split_factor_applies(self):
+        self.assertEqual(build.pick_count({"val": 142.3e6, "src": "cover", "checked": True}, 8.0, 93.42, 1e9),
+                         (142.3e6 * 8, "cover", True))
+        self.assertEqual(build.pick_count({}, 1.0, 10.0, 1e6), (None, None, False))
+
+
+class MassiveShares(unittest.TestCase):
+    class FakeNet:
+        def __init__(self, answers):
+            self.answers, self.urls = answers, []
+
+        def massive_json(self, url):
+            self.urls.append(url)
+            a = self.answers[url.rsplit("/", 1)[1]]
+            if isinstance(a, Exception):
+                raise a
+            return a
+
+    def test_lookups_are_cached_limited_and_stop_when_not_allowed(self):
+        from net import NetError
+        answers = {"V": {"results": {"weighted_shares_outstanding": 1.95e9, "share_class_shares_outstanding": 1.7e9}},
+                   "BRK.B": {"results": {"weighted_shares_outstanding": 2.12e9}},
+                   "HSY": NetError("HTTP 404", 404), "STZ": NetError("HTTP 403", 403), "ARES": {"results": {}}}
+        far = time.monotonic() + 600
+        with tempfile.TemporaryDirectory() as d:
+            store, day = types.SimpleNamespace(root=d), date(2026, 12, 13)
+            net = self.FakeNet(answers)
+            got, calls = P.massive_shares(net, store, day, ["V", "BRK.B", "HSY"], 2, far)
+            self.assertEqual((got, calls), ({"V": 1.95e9, "BRK.B": 2.12e9}, 2))
+            self.assertIn("/v3/reference/tickers/BRK.B", net.urls)
+            # Same day: the two are saved, HSY is looked up (not found), the 403 stops further lookups.
+            net = self.FakeNet(answers)
+            got, calls = P.massive_shares(net, store, day, ["V", "BRK.B", "HSY", "STZ", "ARES"], 10, far)
+            self.assertEqual(got, {"V": 1.95e9, "BRK.B": 2.12e9})
+            self.assertEqual(calls, 2)  # HSY and STZ; ARES is skipped after the 403
+            # A month later the saved counts are looked up again.
+            net = self.FakeNet(answers)
+            got, calls = P.massive_shares(net, store, day + timedelta(days=31), ["V"], 10, far)
+            self.assertEqual((got, calls), ({"V": 1.95e9}, 1))
 
 
 class Splits(unittest.TestCase):

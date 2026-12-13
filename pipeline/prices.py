@@ -16,6 +16,7 @@ import json
 import math
 import os
 import time
+import urllib.parse
 from array import array
 from datetime import date, datetime, timedelta
 from zoneinfo import ZoneInfo
@@ -318,6 +319,46 @@ def common_stocks(net, store, today):
         json.dump({"fetched": today.isoformat(), "tickers": tickers}, f)
     log(f"Common-stock list: {len(tickers)} tickers")
     return tickers
+
+
+def massive_shares(net, store, today, tickers, max_calls, deadline, keep_days=30):
+    """Shares outstanding from Massive's ticker details, for stocks whose SEC filings give no
+    usable count (mostly companies that tag share counts class by class).
+
+    weighted_shares_outstanding counts every share class converted into this listing's shares,
+    so price times it is the whole company's market value. Looked-up counts are kept keep_days;
+    at most max_calls new lookups a run, in the order given (most traded first).
+    Returns ({ticker: shares}, lookups made)."""
+    path = os.path.join(store.root, "massive_shares.json")
+    try:
+        with open(path) as f:
+            saved = json.load(f)
+    except (OSError, ValueError):
+        saved = {}
+    out, calls, blocked = {}, 0, False
+    for t in tickers:
+        row = saved.get(t)
+        fresh = bool(row) and (today - date.fromisoformat(row["fetched"])).days < keep_days
+        if not fresh and not blocked and calls < max_calls and time.monotonic() < deadline:
+            calls += 1
+            try:
+                data = net.massive_json(f"/v3/reference/tickers/{urllib.parse.quote(t)}")
+                res = data.get("results") if isinstance(data.get("results"), dict) else {}
+                row = {"fetched": today.isoformat(), "weighted": res.get("weighted_shares_outstanding"),
+                       "cls": res.get("share_class_shares_outstanding")}
+                saved[t] = row
+            except NetError as e:
+                if e.status in (401, 403):
+                    log(f"Massive ticker details aren't available to this key ({e}); using saved counts only")
+                    blocked = True
+                elif e.status != 404:
+                    log(f"  {t}: no ticker details ({e})")
+        if row and isinstance(row.get("weighted"), (int, float)) and row["weighted"] > 0:
+            out[t] = float(row["weighted"])
+    if calls:
+        with open(path, "w") as f:
+            json.dump(saved, f)
+    return out, calls
 
 
 def load_history(store, tickers, n=HISTORY_DAYS):

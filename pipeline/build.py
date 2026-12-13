@@ -133,6 +133,41 @@ def one_value_per_company(records, facts):
     return changes
 
 
+def pick_count(sh, factor, price, dv):
+    """The share count to use: the filing's, brought up to date for later splits.
+
+    A count rescaled by 1,000 to agree with EPS keeps the reported figure as an alternative: if
+    the rescaled one would mean an impossible turnover (the company changing hands every day, or
+    almost never trading), net income or EPS was the mis-tagged figure instead."""
+    if not sh or not sh.get("val"):
+        return None, None, False
+    count, src, checked = sh["val"] * factor, sh.get("src"), bool(sh.get("checked"))
+    if sh.get("alt") and M.ok(price) and price > 0 and M.ok(dv) and dv > 0:
+        turn = dv / (count * price)
+        if turn > 1.0 or turn < 1e-5:
+            return sh["alt"] * factor, (src or "").replace("-rescaled", ""), False
+    return count, src, checked
+
+
+def fill_from_massive(net, store, today, records, deadline):
+    """Market values from Massive's share counts for stocks whose filings give none."""
+    need = sorted((t for t, r in records.items() if S.why_not_listed(r) == S.NO_VALUE and M.ok(r.get("price"))),
+                  key=lambda t: -(records[t].get("dollarVolume") or 0))
+    if not need:
+        return
+    got, calls = P.massive_shares(net, store, today, need, C.MASSIVE_SHARES_PER_RUN, deadline, C.MASSIVE_SHARES_DAYS)
+    filled = 0
+    for t, n in got.items():
+        r = records[t]
+        cap, dv = n * r["price"], r.get("dollarVolume")
+        if M.ok(cap) and cap > 0 and (not M.ok(dv) or 1e-5 <= dv / cap <= 1.0):
+            M.revalue(r, cap)
+            r["shares"], r["sharesSource"], r["sharesChecked"] = n, "massive", False
+            filled += 1
+    log(f"Share counts from Massive for stocks whose filings give none: {filled} of {len(need)} "
+        f"({calls} lookups this run, the rest on later nights)")
+
+
 def change_size(change):
     _, old, new = change
     return abs(math.log(new / old)) if M.ok(old) and M.ok(new) and old > 0 and new > 0 else 99.0
@@ -405,7 +440,9 @@ def main():
             # Filings made before a split count the old shares: bring them up to date.
             sh = f.get("shares") or {}
             factor = P.split_factor(splits, t, sh.get("end"))
-            rec.update(M.fundamentals(f, pstats["price"], today, shares=sh["val"] * factor if sh.get("val") else None))
+            count, src, checked = pick_count(sh, factor, pstats["price"], pstats.get("dollarVolume"))
+            rec.update(M.fundamentals(f, pstats["price"], today, shares=count))
+            rec["sharesSource"], rec["sharesChecked"] = src, checked
             rec["splitFactor"] = factor
             rec["usd"] = f.get("usd", True)
             rec["ifrs"] = f.get("ifrs", False)
@@ -416,7 +453,9 @@ def main():
         rec.update({"lastReport": last, "nextReport": nxt, "reportBasis": basis})
         records[t] = rec
     log(f"Records: {len(records)} stocks with prices ({errors} unreadable fact files)")
-    log_checks(records, one_value_per_company(records, facts))
+    changes = one_value_per_company(records, facts)
+    fill_from_massive(net, store, today, records, deadline)
+    log_checks(records, changes)
 
     # 5. Screens.
     lists, counts, member = S.run(records)
