@@ -37,8 +37,8 @@ TICKER_OK = re.compile(r"^[A-Z][A-Z0-9.]{0,9}$")
 # company's name. A partnership's "common units", "class A units" or "depositary units" are its
 # common equity.
 NOT_COMMON = re.compile(
-    r"\b(preferred|(?<!american )depositary shares?|warrants?|rights?|notes?|debentures?|convertible|"
-    r"subordinated|(?<!common )(?<!partnership )(?<!partner )(?<!depositary )(?<!class [a-z] )units?)\b", re.I)
+    r"\b(preferred|(?<!american )deposit[ao]ry shares?|capital securities|warrants?|rights?|notes?|debentures?|"
+    r"convertible|subordinated|(?<!common )(?<!partnership )(?<!partner )(?<!depositary )(?<!class [a-z] )units?)\b", re.I)
 NAME_TAIL = re.compile(r",?\s+(class [a-z]\s+)?(common stock|common shares|ordinary shares|common units|depositary units|units)"
                        r"(\s+representing\s+limited\s+partner(?:ship)?s?\s+interests?)?(\s+class [a-z])?$", re.I)
 CHART_DAYS = 452          # 252 days shown plus 200 to start the 200-day average
@@ -90,7 +90,7 @@ def one_value_per_company(records, facts):
     equivalents, so Class B's price times that count is off 1,500 times). The SEC's public
     float, the market value of shares outsiders held a few months back, catches that: a market
     value under 5% of it, or over 100 times it, comes from a share-count error, not a crash or a
-    rally."""
+    rally, unless daily turnover says the float is the bad figure."""
     by_cik = {}
     for t, r in records.items():
         by_cik.setdefault(r["cik"], []).append(t)
@@ -100,14 +100,24 @@ def one_value_per_company(records, facts):
         flv = fl["val"] if fl and fl.get("val", 0) > 0 else None
 
         def plausible(t):
-            cap = records[t].get("marketCap")
-            if not M.ok(cap):
+            r = records[t]
+            cap = r.get("marketCap")
+            if not M.ok(cap) or cap <= 0:
+                return False
+            dv = r.get("dollarVolume")
+            turn = dv / cap if M.ok(dv) and dv > 0 else None
+            if turn is not None and turn > 1.0:      # the whole company changing hands every day
                 return False
             if flv is None or 0.05 * flv <= cap <= 100 * flv:
                 return True
-            # Far from the float. Filings tag the float 1,000 times too big now and then, so a
-            # company with one listing whose share count matches its EPS keeps its value.
-            return len(ts) == 1 and bool(records[t].get("sharesChecked"))
+            if len(ts) == 1 and r.get("sharesChecked"):
+                return True
+            # Far from the float: the share count or the float is off (filings tag both 1,000
+            # times off now and then). The share of the company that trades each day tells which:
+            # a value far too small would show huge turnover, one far too big almost none.
+            if turn is None:
+                return False
+            return turn <= 0.2 if cap < 0.05 * flv else turn >= 1e-4
 
         good = [t for t in ts if plausible(t)]
         if good:

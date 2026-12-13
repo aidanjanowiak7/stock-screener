@@ -110,6 +110,32 @@ class ShareCountChecks(unittest.TestCase):
         out = F.extract(company(gaap, dei=[fact(None, "2011-04-29", 941_481)]))
         self.assertIsNone(out["shares"])
 
+    def test_eps_numerator_is_income_available_to_common(self):
+        # SpaceX: EPS divides income after preferred dividends (-$1,084M for 9 months), not net
+        # income (-$413M). The Q3 average (12.5B) is then within a factor of 2 of the implied count.
+        gaap = {"NetIncomeLoss": ("USD", [fact("2026-01-01", "2026-09-30", -413e6), fact("2026-07-01", "2026-09-30", 4404e6)]),
+                "NetIncomeLossAvailableToCommonStockholdersBasic": ("USD", [
+                    fact("2026-01-01", "2026-09-30", -1084e6), fact("2026-07-01", "2026-09-30", 4404e6)]),
+                "EarningsPerShareBasic": ("USD/shares", [fact("2026-01-01", "2026-09-30", -0.15),
+                                                         fact("2026-07-01", "2026-09-30", 0.37)]),
+                "Revenues": ("USD", [fact("2026-07-01", "2026-09-30", 14.6e9)]),
+                "WeightedAverageNumberOfDilutedSharesOutstanding": ("shares", [
+                    fact("2026-01-01", "2026-09-30", 7.274e9), fact("2026-07-01", "2026-09-30", 12.475e9)])}
+        implied, _ = F.implied_shares({k: {"units": {u: v}} for k, (u, v) in gaap.items()}, "NetIncomeLoss")
+        self.assertAlmostEqual(implied / 1e9, 7.227, places=2)
+        out = F.extract(company(gaap))
+        self.assertEqual(out["shares"]["src"], "diluted")
+        self.assertEqual(out["shares"]["val"], 12.475e9)
+
+    def test_cover_above_a_bad_average_wins(self):
+        # Shift4 tags no EPS; its only "average" is a 2025 figure of 1.3M. The cover says 74.9M.
+        gaap = {"Revenues": ("USD", [fact("2026-07-01", "2026-09-30", 1.3e9)]),
+                "WeightedAverageNumberOfDilutedSharesOutstanding": ("shares", [
+                    fact("2025-01-01", "2025-12-31", 1_333_686, form="10-K")])}
+        out = F.extract(company(gaap, dei=[fact(None, "2026-10-31", 74_943_944)]))
+        self.assertEqual(out["shares"]["src"], "cover")
+        self.assertEqual(out["shares"]["val"], 74_943_944)
+
     def test_tiny_eps_is_not_used(self):
         self.assertEqual(F.implied_shares({"NetIncomeLoss": {"units": {"USD": [fact("2026-07-01", "2026-09-30", 1e6)]}},
                                            "EarningsPerShareBasic": {"units": {"USD/shares": [
@@ -118,8 +144,8 @@ class ShareCountChecks(unittest.TestCase):
 
 
 class FloatChecks(unittest.TestCase):
-    def rec(self, cap, checked):
-        r = {"ticker": "ONTO", "cik": 9, "price": 180.4, "dollarVolume": 1e8, "revenue": 1.3e9, "netIncome": 1.5e8,
+    def rec(self, cap, checked, dv=1e8):
+        r = {"ticker": "ONTO", "cik": 9, "price": 180.4, "dollarVolume": dv, "revenue": 1.3e9, "netIncome": 1.5e8,
              "equity": 2e9, "fcf": 2e8, "sharesChecked": checked}
         M.revalue(r, cap)
         return r
@@ -131,14 +157,23 @@ class FloatChecks(unittest.TestCase):
         self.assertEqual(changes, [])
         self.assertAlmostEqual(records["ONTO"]["marketCap"], 8.85e9)
 
-    def test_unchecked_value_far_from_float_is_dropped(self):
-        records = {"ONTO": self.rec(8.85e9, False)}
-        build.one_value_per_company(records, {9: {"float": {"end": "2025-06-27", "val": 4.817e12}}})
+    def test_bad_float_with_normal_turnover_keeps_the_value(self):
+        # CleanSpark: no EPS tags since 2023 and a float tagged as $2.2 trillion. $97M trades a day
+        # on a $1.2B value, so the float is the bad figure.
+        records = {"ONTO": self.rec(1.195e9, False, dv=9.7e7)}
+        build.one_value_per_company(records, {9: {"float": {"end": "2026-03-31", "val": 2.158e12}}})
+        self.assertAlmostEqual(records["ONTO"]["marketCap"], 1.195e9)
+
+    def test_count_in_thousands_shows_as_huge_turnover(self):
+        # Nutanix's average in thousands gave $14M; $175M trading a day can't be right.
+        records = {"ONTO": self.rec(1.4e7, False, dv=1.75e8)}
+        build.one_value_per_company(records, {9: {"float": {"end": "2026-01-31", "val": 1.04e10}}})
         self.assertIsNone(records["ONTO"]["marketCap"])
 
-    def test_value_far_above_float_is_dropped(self):
-        records = {"ONTO": self.rec(8.4e11, False)}
-        build.one_value_per_company(records, {9: {"float": {"end": "2025-06-30", "val": 2.3e7}}})
+    def test_value_far_above_float_with_no_turnover_is_dropped(self):
+        # Shattuck Labs' count with three zeros too many: $839B for a stock trading $5.6M a day.
+        records = {"ONTO": self.rec(8.39e11, False, dv=5.6e6)}
+        build.one_value_per_company(records, {9: {"float": {"end": "2025-06-30", "val": 2.28e7}}})
         self.assertIsNone(records["ONTO"]["marketCap"])
 
 

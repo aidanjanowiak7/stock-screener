@@ -371,6 +371,7 @@ def balance_sheet(gaap):
 
 
 EPS_TAGS = ("EarningsPerShareBasic", "EarningsPerShareBasicAndDiluted", "EarningsPerShareDiluted")
+COMMON_NI_TAG = "NetIncomeLossAvailableToCommonStockholdersBasic"
 STALE_SHARES_DAYS = 450   # a share count older than this (vs the newest figures) is out of date
 
 
@@ -381,11 +382,17 @@ def implied_shares(gaap, ni_tag):
     rounded to cents). It checks the scale of the share count: filings now and then tag shares
     in thousands, or with three zeros too many. Returns (shares, period end) or (None, None)."""
     ni = {}
-    for f in ((gaap.get(ni_tag) or {}).get("units") or {}).get("USD", []) if ni_tag else []:
-        if f.get("start") and f.get("end") and _num(f.get("val")) and f["val"]:
-            key = (f["start"], f["end"])
-            if key not in ni or (f.get("filed") or "") >= ni[key][1]:
-                ni[key] = (f["val"], f.get("filed") or "")
+    # EPS divides the income available to common stockholders (after preferred dividends), so use
+    # that figure for a period when it's tagged, and net income otherwise.
+    for tag in (COMMON_NI_TAG, ni_tag):
+        seen = {}
+        for f in ((gaap.get(tag) or {}).get("units") or {}).get("USD", []) if tag else []:
+            if f.get("start") and f.get("end") and _num(f.get("val")) and f["val"]:
+                key = (f["start"], f["end"])
+                if key not in seen or (f.get("filed") or "") >= seen[key][1]:
+                    seen[key] = (f["val"], f.get("filed") or "")
+        for key, v in seen.items():
+            ni.setdefault(key, v)
     best = None
     for tag in EPS_TAGS:
         for f in ((gaap.get(tag) or {}).get("units") or {}).get("USD/shares", []):
@@ -439,11 +446,14 @@ def shares(gaap, dei, out):
                 for k in (1000.0, 0.001):
                     if lo <= v * k / implied <= hi:
                         return {"val": v * k, "src": src + "-rescaled", "end": end, "checked": True}
-        return {"val": implied, "src": "earnings", "end": implied_end, "checked": True}
+        if not cands:
+            return {"val": implied, "src": "earnings", "end": implied_end, "checked": False}
 
-    # Nothing to check against: the cover page, unless it looks like one class of several.
+    # Nothing agrees with EPS, or no EPS to check against. The cover page, unless it is well below
+    # the diluted average (then it probably lists one class of several). A cover count well above
+    # the average is still the current one: shares were issued since, or the average is mis-tagged.
     by = {src: (v, end) for v, src, end in cands}
-    if "cover" in by and ("diluted" not in by or 0.8 <= by["cover"][0] / by["diluted"][0] <= 1.25):
+    if "cover" in by and ("diluted" not in by or by["cover"][0] / by["diluted"][0] >= 0.8):
         return {"val": by["cover"][0], "src": "cover", "end": by["cover"][1], "checked": False}
     for src in ("diluted", "balance", "cover"):
         if src in by:

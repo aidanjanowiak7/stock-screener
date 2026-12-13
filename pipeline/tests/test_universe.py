@@ -38,6 +38,8 @@ DROP = [
     "Brookfield Property Partners L.P. 6.25% Class A Cumulative Redeemable Preferred Units, Series 1",
     "OneIM Acquisition Corp. Units",
     "Calamos Convertible Opportunities and Income Fund",
+    "Dillard's, Inc. 7.50% Capital Securities",
+    "First Merchants Corporation Depository Shares",
 ]
 
 
