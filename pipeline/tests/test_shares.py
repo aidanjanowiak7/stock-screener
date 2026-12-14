@@ -217,6 +217,8 @@ class MassiveShares(unittest.TestCase):
                    "BRK.B": {"results": {"weighted_shares_outstanding": 2.12e9}},
                    "HSY": NetError("HTTP 404", 404), "STZ": NetError("HTTP 403", 403), "ARES": {"results": {}}}
         far = time.monotonic() + 600
+        quiet, P.log = P.log, (lambda *a, **k: None)   # keep the expected 403 message out of build logs
+        self.addCleanup(setattr, P, "log", quiet)
         with tempfile.TemporaryDirectory() as d:
             store, day = types.SimpleNamespace(root=d), date(2026, 12, 13)
             net = self.FakeNet(answers)

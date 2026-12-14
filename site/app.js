@@ -52,7 +52,7 @@
     const text = {cover: 'the share count on the cover of its latest report', diluted: 'its average diluted share count',
       balance: 'the share count on its balance sheet',
       earnings: 'the share count implied by its net income and earnings per share',
-      massive: 'the share count Massive reports, with every share class converted into this one'}[base] || 'its reported share count';
+      massive: 'the share count Massive reports, with every share class converted into this one (partnership units that can be swapped for the stock aren\'t counted, so some companies are worth more than this shows)'}[base] || 'its reported share count';
     return /-rescaled$/.test(String(src || '')) ? `${text}, corrected for a filing that tagged it 1,000 times off` : text;
   }
 

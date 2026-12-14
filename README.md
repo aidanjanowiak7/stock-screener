@@ -80,7 +80,9 @@ Tests: `cd pipeline && python3 -m unittest discover -s tests`
   times off), against the SEC's public float and against how much of the company trades each
   day. Companies whose filings give no usable count (mostly ones with several share classes,
   like Visa or Berkshire Hathaway) get Massive's count instead: up to 60 lookups a night, each
-  kept for 30 days. A value that fails every check is left blank.
+  kept for 30 days. Massive counts only stock, so for companies that also have partnership
+  units exchangeable for it (an "Up-C", like Ryan Specialty or Ares) the value comes out lower
+  than a broker's. A value that fails every check is left blank.
 * **Sectors**: from each company's SEC industry code, so a few differ from what a broker shows.
 * **Not covered**: foreign companies that file 20-F reports (most ADRs), funds, warrants and
   preferred shares (each night's build log lists the listings it left out for that reason).
